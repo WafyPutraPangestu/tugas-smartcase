@@ -31,15 +31,17 @@ class MLPredictionService
     {
         try {
             // Validate input
-            if (!isset($ticketData['kategori_gangguan_id']) || 
-                !isset($ticketData['judul']) || 
-                !isset($ticketData['deskripsi'])) {
+            if (
+                !isset($ticketData['kategori_gangguan_id']) ||
+                !isset($ticketData['judul']) ||
+                !isset($ticketData['deskripsi'])
+            ) {
                 throw new \Exception('Data tiket tidak lengkap');
             }
 
             // Get kategori gangguan
             $kategoriGangguan = KategoriGangguan::find($ticketData['kategori_gangguan_id']);
-            
+
             if (!$kategoriGangguan) {
                 throw new \Exception('Kategori gangguan tidak ditemukan');
             }
@@ -55,11 +57,11 @@ class MLPredictionService
             }
 
             $kategoriPelanggan = $user->profile->kategoriPelanggan;
-            
+
             if (!$kategoriPelanggan) {
                 throw new \Exception('Kategori pelanggan tidak valid');
             }
-            
+
             // Prepare payload for ML API
             $payload = [
                 'judul' => $ticketData['judul'],
@@ -67,12 +69,12 @@ class MLPredictionService
                 'kategori_gangguan' => $kategoriGangguan->nama_gangguan,
                 'kategori_pelanggan' => $kategoriPelanggan->nama_kategori,
             ];
-            
+
             Log::info('ML Prediction Request', [
                 'user_id' => $user->id,
                 'payload' => $payload
             ]);
-            
+
             // Call ML API
             $response = Http::timeout($this->timeout)
                 ->withHeaders(['X-Api-Key' => $this->apiKey])
@@ -80,7 +82,7 @@ class MLPredictionService
 
             if ($response->successful()) {
                 $result = $response->json();
-                
+
                 Log::info('ML Prediction Success', [
                     'user_id' => $user->id,
                     'result' => $result
@@ -105,7 +107,6 @@ class MLPredictionService
             }
 
             throw new \Exception('ML service returned error: ' . $response->body());
-
         } catch (\Exception $e) {
             Log::error('ML Prediction Failed', [
                 'error' => $e->getMessage(),
@@ -116,7 +117,11 @@ class MLPredictionService
             ]);
 
             // Fallback to rule-based prediction
-            return $this->fallbackPrediction($ticketData, $user);
+            return [
+                "success" => false,
+                "error" => "ML Service Offline",
+                "message" => "Silakan coba lagi nanti"
+            ];
         }
     }
 
@@ -133,17 +138,25 @@ class MLPredictionService
 
         $kategoriGangguan = KategoriGangguan::find($ticketData['kategori_gangguan_id']);
         $kategoriPelanggan = $user->profile?->kategoriPelanggan;
-        
+
         $prioritas = 'Rendah'; // Default
-        
+
         // Simple rule-based logic
         $urgentKeywords = [
-            'mati', 'down', 'tidak bisa', 'error', 'urgent', 
-            'darurat', 'rusak', 'crash', 'total', 'putus'
+            'mati',
+            'down',
+            'tidak bisa',
+            'error',
+            'urgent',
+            'darurat',
+            'rusak',
+            'crash',
+            'total',
+            'putus'
         ];
-        
+
         $descLower = strtolower($ticketData['deskripsi'] . ' ' . $ticketData['judul']);
-        
+
         $isUrgent = false;
         foreach ($urgentKeywords as $keyword) {
             if (str_contains($descLower, $keyword)) {
@@ -151,11 +164,11 @@ class MLPredictionService
                 break;
             }
         }
-        
+
         // Rule 1: Urgent keywords → Tinggi
         if ($isUrgent) {
             $prioritas = 'Tinggi';
-        } 
+        }
         // Rule 2: Perusahaan → Sedang (minimal)
         elseif ($kategoriPelanggan && $kategoriPelanggan->nama_kategori === 'Perusahaan') {
             $prioritas = 'Sedang';
@@ -164,7 +177,7 @@ class MLPredictionService
         elseif ($kategoriGangguan && in_array($kategoriGangguan->nama_gangguan, ['Gangguan Jaringan', 'Gangguan Sistem'])) {
             $prioritas = 'Sedang';
         }
-        
+
         return [
             'success' => false,
             'prioritas' => $prioritas,
@@ -194,7 +207,7 @@ class MLPredictionService
     {
         try {
             $response = Http::timeout(5)->get("{$this->mlServiceUrl}/health");
-            
+
             if ($response->successful()) {
                 return array_merge(['connected' => true], $response->json());
             }
@@ -203,7 +216,6 @@ class MLPredictionService
                 'connected' => false,
                 'error' => 'Service returned error: ' . $response->status()
             ];
-
         } catch (\Exception $e) {
             return [
                 'connected' => false,
@@ -232,7 +244,6 @@ class MLPredictionService
                 'error' => 'Failed to get ML status',
                 'status_code' => $response->status()
             ];
-
         } catch (\Exception $e) {
             return [
                 'error' => $e->getMessage()

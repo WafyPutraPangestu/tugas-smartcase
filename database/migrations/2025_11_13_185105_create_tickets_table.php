@@ -13,8 +13,9 @@ return new class extends Migration
     {
         Schema::create('tickets', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('maintenance_id')->nullable()->constrained('users')->onDelete('set null');
             $table->foreignId('user_id')->constrained()->onDelete('cascade');
-            $table->foreignId('kategori_gangguan_id')->nullable()->constrained()->onDelete('set null');                        
+            $table->foreignId('kategori_gangguan_id')->nullable()->constrained()->onDelete('set null');
             $table->string('kategori_gangguan_nama')->nullable();
             $table->string('kategori_pelanggan_nama')->nullable();
             $table->string('judul');
@@ -24,6 +25,8 @@ return new class extends Migration
             $table->json('ml_features')->nullable();
             $table->timestamp('ml_predicted_at')->nullable();
             $table->enum('status', ['Menunggu', 'Diproses', 'Selesai'])->default('Menunggu');
+            $table->timestamp('waktu_ditugaskan')->nullable();
+            $table->timestamp('waktu_selesai')->nullable();
             $table->timestamps();
         });
     }

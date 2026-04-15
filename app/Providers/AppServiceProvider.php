@@ -20,8 +20,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-         // Gate untuk admin
-         Gate::define('admin', function ($user) {
+        // Gate untuk admin
+        Gate::define('admin', function ($user) {
             return $user->role === 'admin';
         });
 
@@ -29,6 +29,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('user', function ($user) {
             return $user->role === 'user';
         });
-    
+
+        Gate::define('maintenance', function ($user) {
+            return $user->role === 'maintenance';
+        });
     }
 }

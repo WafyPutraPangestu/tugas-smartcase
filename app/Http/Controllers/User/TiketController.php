@@ -38,6 +38,39 @@ class TiketController extends Controller
         $kategoriGangguan = KategoriGangguan::all();
         return view('user.tiket.create', compact('kategoriGangguan'));
     }
+    /**
+     * Logika Auto-Assign Teknisi berdasarkan Prioritas
+     */
+    private function autoAssignTeknisi(Ticket $ticket)
+    {
+        // 1. Tentukan target level berdasarkan prioritas ML
+        $targetLevels = [];
+        if ($ticket->prioritas === 'Tinggi' || $ticket->prioritas === 'Urgent') {
+            $targetLevels = ['Senior', 'Expert'];
+        } elseif ($ticket->prioritas === 'Sedang') {
+            $targetLevels = ['Middle', 'Senior'];
+        } else {
+            // Prioritas Rendah atau null
+            $targetLevels = ['Junior', 'Middle'];
+        }
+
+        // 2. Cari teknisi yang Tersedia, levelnya cocok, dan beban kerjanya paling sedikit
+        $teknisi = \App\Models\maintenance_profiles::where('status_ketersediaan', 'Tersedia')
+            ->whereIn('level_pengalaman', $targetLevels)
+            ->orderBy('tiket_aktif_saat_ini', 'asc') // Cari yang kerjaannya paling sedikit
+            ->first();
+
+        // 3. Jika ada teknisi yang cocok, tugaskan!
+        if ($teknisi) {
+            $ticket->update([
+                'maintenance_id' => $teknisi->user_id,
+                'waktu_ditugaskan' => now(),
+            ]);
+
+            // Tambah beban kerja si teknisi
+            $teknisi->increment('tiket_aktif_saat_ini');
+        }
+    }
 
     public function store(Request $request)
     {
@@ -48,53 +81,53 @@ class TiketController extends Controller
         ]);
 
         try {
-            // ✨ Get ML prediction
+            // Predict via ML
             $prediction = $this->mlService->predictPriority($validated, Auth::user());
 
-            // Create ticket dengan ML prediction
-            $ticket = Ticket::create([
-                'user_id' => Auth::id(),
-                'kategori_gangguan_id' => $validated['kategori_gangguan_id'],
-                'kategori_gangguan_nama' => $prediction['kategori_gangguan_nama'],
-                'kategori_pelanggan_nama' => $prediction['kategori_pelanggan_nama'],
-                'judul' => $validated['judul'],
-                'deskripsi' => $validated['deskripsi'],
-                'prioritas' => $prediction['prioritas'],
-                'ml_confidence' => $prediction['confidence'],
-                'ml_predicted_at' => $prediction['ml_predicted_at'],
-                'ml_features' => $prediction['ml_features'] ?? null,
-                'status' => 'Menunggu',
-            ]);
+            // Cek jika status ML sukses
+            if (isset($prediction['success']) && $prediction['success'] === true) {
 
-            // ✨ Check auto-retrain (every 500 tickets)
-            $this->retrainService->checkAndTriggerRetrain();
+                // ML sukses → buat dengan hasil ML lengkap
+                $ticket = Ticket::create([
+                    'user_id' => Auth::id(),
+                    'kategori_gangguan_id' => $validated['kategori_gangguan_id'],
+                    'kategori_gangguan_nama' => $prediction['kategori_gangguan_nama'],
+                    'kategori_pelanggan_nama' => $prediction['kategori_pelanggan_nama'],
+                    'judul' => $validated['judul'],
+                    'deskripsi' => $validated['deskripsi'],
+                    'prioritas' => $prediction['prioritas'],
+                    'ml_confidence' => $prediction['confidence'],
+                    'ml_predicted_at' => $prediction['ml_predicted_at'],
+                    'ml_features' => $prediction['ml_features'] ?? null,
+                    'status' => 'Menunggu',
+                ]);
 
-            // Flash message dengan info ML
-            $message = "Tiket berhasil dibuat dengan prioritas: {$prediction['prioritas']} ";
-            $message .= "(Confidence: " . round($prediction['confidence'] * 100, 1) . "%)";
+                $this->autoAssignTeknisi($ticket);
 
-            return redirect()->route('tiket.index')->with('success', $message);
+                $message = "Tiket berhasil dibuat dengan prioritas: {$prediction['prioritas']} ";
+                $message .= "(Confidence: " . round($prediction['confidence'] * 100, 1) . "%)";
 
+                return redirect()->route('tiket.index')->with('success', $message);
+            }
+
+            // JIKA ML GAGAL (termasuk jika server ML down/offline)
+            // Kembalikan user ke halaman form dengan pesan error dan input sebelumnya
+            return back()
+                ->withInput()
+                ->with('error', 'Maaf, layanan prediksi gangguan sedang tidak aktif. Tidak dapat membuat tiket saat ini, silakan coba lagi nanti.');
         } catch (\Exception $e) {
-            Log::error('ML Prediction failed in TiketController', [
+            Log::error('Terjadi error tak terduga di TiketController', [
                 'error' => $e->getMessage(),
                 'user_id' => Auth::id(),
             ]);
 
-            // Fallback: create ticket tanpa ML (manual prioritas nanti oleh admin)
-            $ticket = Ticket::create([
-                'user_id' => Auth::id(),
-                'kategori_gangguan_id' => $validated['kategori_gangguan_id'],
-                'judul' => $validated['judul'],
-                'deskripsi' => $validated['deskripsi'],
-                'prioritas' => 'Sedang', // Default fallback
-                'status' => 'Menunggu',
-            ]);
-
-            return redirect()->route('tiket.index')
-                ->with('warning', 'Tiket berhasil dibuat. Prioritas akan ditentukan oleh admin.');
+            // Jika ada exception/error level sistem
+            return back()
+                ->withInput()
+                ->with('error', 'Terjadi kesalahan sistem. Silakan coba beberapa saat lagi.');
         }
     }
+
 
     public function show($id)
     {

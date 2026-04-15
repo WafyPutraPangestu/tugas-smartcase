@@ -46,14 +46,32 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
-    
-public function profile()
-{
-    return $this->hasOne(Profile::class);
-}
 
-public function tickets()
-{
-    return $this->hasMany(Ticket::class);
-}
+    public function profile()
+    {
+        return $this->hasOne(Profile::class);
+    }
+
+    public function tickets()
+    {
+        return $this->hasMany(Ticket::class);
+    }
+    /**
+     * Relasi ke Maintenance Profile (Khusus untuk role 'maintenance')
+     * 1 User (Teknisi) memiliki 1 Profil Maintenance
+     */
+    public function maintenanceProfile()
+    {
+        // Sesuaikan nama class dengan nama model yang kamu buat
+        return $this->hasOne(maintenance_profiles::class, 'user_id', 'id');
+    }
+
+    /**
+     * Relasi ke Tiket yang sedang ditugaskan ke teknisi ini
+     * 1 Teknisi bisa mengerjakan banyak tiket
+     */
+    public function tugasTiket()
+    {
+        return $this->hasMany(Ticket::class, 'maintenance_id', 'id');
+    }
 }

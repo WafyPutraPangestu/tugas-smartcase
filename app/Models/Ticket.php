@@ -11,21 +11,26 @@ class Ticket extends Model
 
     protected $fillable = [
         'user_id',
+        'maintenance_id',
         'kategori_gangguan_id',
-        'kategori_gangguan_nama',    
-        'kategori_pelanggan_nama',   
+        'kategori_gangguan_nama',
+        'kategori_pelanggan_nama',
         'judul',
         'deskripsi',
         'prioritas',
-        'ml_confidence',              
-        'ml_features',                
-        'ml_predicted_at',            
+        'ml_confidence',
+        'ml_features',
+        'ml_predicted_at',
         'status',
+        'waktu_ditugaskan',
+        'waktu_selesai',
     ];
     protected $casts = [
         'ml_features' => 'array',
         'ml_predicted_at' => 'datetime',
         'ml_confidence' => 'float',
+        'waktu_ditugaskan' => 'datetime',
+        'waktu_selesai' => 'datetime',
     ];
 
     public function user()
